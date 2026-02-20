@@ -16,6 +16,9 @@
 #include <sound/rawmidi.h>
 #include <sound/initval.h>
 
+#define HWS_DIAG(fmt, ...) \
+	printk(KERN_INFO "HwsCapture diag: " fmt, ##__VA_ARGS__)
+
 static void hws_adapters_init(struct hws_pcie_dev *dev);
 static void hws_get_video_param(struct hws_pcie_dev *dev,int index);
 //static void StartDma(int index);
@@ -602,6 +605,9 @@ static int hws_open(struct file *file)
 	//v4l2_model_timing_t *p_SupportmodeTiming;
 	unsigned long flags;
 	struct hws_pcie_dev *pdx = videodev->dev;
+	HWS_DIAG("open request ch=%d registered=%d fileindex=%d\n",
+		 videodev->index, video_is_registered(&videodev->vdev),
+		 videodev->fileindex);
 	//printk( "%s(ch-%d)->%d\n", __func__,videodev->index,videodev->fileindex);
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	videodev->fileindex ++;
@@ -615,6 +621,9 @@ static int hws_release(struct file *file)
 	struct hws_video *videodev = video_drvdata(file);
 	unsigned long flags;
 	struct hws_pcie_dev *pdx = videodev->dev;
+	HWS_DIAG("release request ch=%d registered=%d fileindex=%d\n",
+		 videodev->index, video_is_registered(&videodev->vdev),
+		 videodev->fileindex);
 	//printk( "%s(ch-%d)->%d\n", __func__,videodev->index,videodev->fileindex);
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	if(videodev->fileindex>0)
@@ -2969,6 +2978,8 @@ int hws_video_register(struct hws_pcie_dev *dev)
 			printk(KERN_ERR " v4l2_device_register failed !!!!! \n");
 			goto fail;
 		}else{
+			HWS_DIAG("video_register ch=%d node=%s minor=%d\n",
+				 i, video_device_node_name(vdev), vdev->minor);
 			//printk(" video_register_device OK !!!!! \n");
 		}
 	}
@@ -3787,6 +3798,7 @@ static void hws_remove(struct pci_dev *pdev)
 	struct video_device *vdev;
 	struct hws_pcie_dev *dev = 
 		(struct hws_pcie_dev*) pci_get_drvdata(pdev);
+	HWS_DIAG("remove called for pci device %s\n", pci_name(pdev));
 	//----------------------------
 	if(dev->map_bar0_addr == NULL) return;
 	//StopSys(dev);
@@ -5338,6 +5350,7 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 	gdev->dwDeviceID = gdev->pdev->device;
 	gdev->dwVendorID = gdev->pdev->vendor;
 	printk("MV360: Device =%X VID =%X\n",gdev->dwDeviceID,gdev->dwVendorID); 
+	HWS_DIAG("probe start pci=%s\n", pci_name(pdev));
 	err = pci_enable_device(pdev);
 	if (err) {
 		dev_err(&pdev->dev, "%s: pci_enable_device failed: %d\n",
@@ -5515,6 +5528,7 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 		printk(KERN_ERR "%s() ERROR: hws_video_register failed <%d>\n", __func__, err);
 		goto err_runtime;
 	}
+	HWS_DIAG("probe video registration complete\n");
 	#if 1
 	err = hws_audio_register(gdev);
 	if (err) {
@@ -5522,8 +5536,10 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 		goto err_runtime;
 	}
 	#endif	
+	HWS_DIAG("probe finished successfully\n");
 	return 0;
 err_runtime:
+	HWS_DIAG("probe runtime setup failed err=%d, unwinding\n", err);
 	StopDevice(gdev);
 	irq_teardown(gdev);
 	gdev->irq_line = -1;

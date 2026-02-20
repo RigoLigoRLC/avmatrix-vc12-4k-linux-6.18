@@ -267,6 +267,7 @@ static int hws_vidioc_querycap(struct file *file, void *priv, struct v4l2_capabi
 	struct hws_video *videodev = video_drvdata(file);
 	struct hws_pcie_dev *dev = videodev->dev;
 	int vi_index;
+	HWS_DIAG("vidioc_querycap ch=%d\n", videodev->index);
 	vi_index = videodev->index+1+dev->m_Device_PortID*dev->m_nCurreMaxVideoChl;
 	//printk( "%s\n", __func__);
 	strcpy(cap->driver, KBUILD_MODNAME);
@@ -811,13 +812,27 @@ static int hws_vidioc_dqbuf(struct file *file, void *priv, struct v4l2_buffer *p
 
 
 //----------------------------
+static long hws_unlocked_ioctl(struct file *file, unsigned int cmd,
+			       unsigned long arg)
+{
+	long ret;
+	struct hws_video *videodev;
+
+	ret = video_ioctl2(file, cmd, arg);
+	videodev = video_drvdata(file);
+	if (ret && videodev)
+		HWS_DIAG("ioctl ch=%d cmd=0x%x ret=%ld\n",
+			 videodev->index, cmd, ret);
+	return ret;
+}
+
 static const struct v4l2_file_operations hws_fops = {
 	.owner		= THIS_MODULE,
 	.open		= hws_open,//v4l2_fh_open,
 	.release	= hws_release,//vb2_fop_release,
 	.read		= hws_read,//vb2_fop_read,
 	.poll		= vb2_fop_poll,
-	.unlocked_ioctl	= video_ioctl2,
+	.unlocked_ioctl	= hws_unlocked_ioctl,
 	.mmap           = vb2_fop_mmap,
 };
 

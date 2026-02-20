@@ -5330,6 +5330,8 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 	//printk("hws_probe  probe\n");
 	//------------------------
 	gdev = alloc_dev_instance(pdev);
+	if (!gdev)
+		return -ENOMEM;
 	//sys_dvrs_hw_pdx = gdev;
 	gdev->pdev = pdev;
 	
@@ -5358,8 +5360,10 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 	pci_set_master(pdev);
 	//------------------------------------	
 	ret = probe_scan_for_msi(gdev, pdev);	
-	if (ret < 0)		
-	  goto disable_msi;	
+	if (ret < 0) {
+		err = ret;
+		goto disable_msi;
+	}
 	//------------------------
 	//printk("hws_probe  probe 5\n"); 
 	/* known root complex's max read request sizes */
@@ -5389,8 +5393,10 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 	gdev->auwq=NULL;
 	gdev->map_bar0_addr = (u32 *)gdev->info.mem[0].internal_addr;
 
-	if (!gdev->info.mem[0].internal_addr)
+	if (!gdev->info.mem[0].internal_addr) {
+		err = -ENOMEM;
 		goto err_release;
+	}
 
 	gdev->info.mem[0].size = pci_resource_len(pdev, 0);
 	gdev->info.mem[0].memtype = UIO_MEM_PHYS;
@@ -5399,8 +5405,10 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 	
 	//printk(" pdev->irq = %d \n",pdev->irq); 
 	ret = irq_setup(gdev, pdev);
-	if (ret)
+	if (ret) {
+		err = ret;
 		goto err_register;
+	}
 
 	//printk("pci_set_drvdata \n"); 
 	pci_set_drvdata(pdev, gdev);
@@ -5483,10 +5491,11 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 		 //tasklet_init(&gdev->dpc_audio_tasklet[3],DpcForIsr_Audio3,(unsigned long)gdev);
 		 
 		//----------------------
-	 	ret = DmaMemAllocPool(gdev);
-		 if(ret !=0)
+	ret = DmaMemAllocPool(gdev);
+	 if(ret !=0)
 	  	{
-			goto err_mem_alloc;
+		err = ret;
+		goto err_mem_alloc;
 	   }
 	   //SetDMAAddress(gdev);
 	   InitVideoSys(gdev,0);
@@ -5501,41 +5510,69 @@ static int hws_probe(struct pci_dev *pdev, const struct pci_device_id *pci_id)
 	gdev->wq =   create_singlethread_workqueue("hwsuhdx1");
 	gdev->auwq = create_singlethread_workqueue("hwsuhdx1-audio");
 	//----------------
-	if( hws_video_register(gdev) )
-		goto err_mem_alloc;
-#if 1
-		if(hws_audio_register(gdev))
-		goto err_mem_alloc;
-#endif	
+	err = hws_video_register(gdev);
+	if (err) {
+		printk(KERN_ERR "%s() ERROR: hws_video_register failed <%d>\n", __func__, err);
+		goto err_runtime;
+	}
+	#if 1
+	err = hws_audio_register(gdev);
+	if (err) {
+		printk(KERN_ERR "%s() ERROR: hws_audio_register failed <%d>\n", __func__, err);
+		goto err_runtime;
+	}
+	#endif	
 	return 0;
+err_runtime:
+	StopDevice(gdev);
+	irq_teardown(gdev);
+	gdev->irq_line = -1;
+	StopKSThread(gdev);
+	for (i = 0; i < gdev->m_nCurreMaxVideoChl; i++) {
+		tasklet_kill(&gdev->dpc_video_tasklet[i]);
+		tasklet_kill(&gdev->dpc_audio_tasklet[i]);
+		if (gdev->audio[i].card) {
+			snd_card_free(gdev->audio[i].card);
+			gdev->audio[i].card = NULL;
+		}
+		if (gdev->audio[i].resampled_buf) {
+			vfree(gdev->audio[i].resampled_buf);
+			gdev->audio[i].resampled_buf = NULL;
+		}
+		if (video_is_registered(&gdev->video[i].vdev))
+			video_unregister_device(&gdev->video[i].vdev);
+		hws_video_free_controls(&gdev->video[i]);
+		if (gdev->video[i].v4l2_dev.dev)
+			v4l2_device_unregister(&gdev->video[i].v4l2_dev);
+	}
+	if (gdev->wq)
+		destroy_workqueue(gdev->wq);
+	if (gdev->auwq)
+		destroy_workqueue(gdev->auwq);
+	gdev->wq = NULL;
+	gdev->auwq = NULL;
 err_mem_alloc:
-	
-		 gdev->m_bBufferAllocate = TRUE;
-		 DmaMemFreePool(gdev);
-		 gdev->m_bBufferAllocate = FALSE;
+	if (gdev->m_bBufferAllocate == TRUE)
+		DmaMemFreePool(gdev);
 err_register:
+	irq_teardown(gdev);
+	if (gdev->info.mem[0].internal_addr)
 		iounmap(gdev->info.mem[0].internal_addr);
-		irq_teardown(gdev);
-		kfree(gdev);
 disable_msi:	
-		if (gdev->msix_enabled) 
-		{		
-		pci_disable_msix(pdev); 	
-		gdev->msix_enabled = 0; 
+		if (gdev->msix_enabled) {		
+			pci_disable_msix(pdev); 	
+			gdev->msix_enabled = 0; 
 		}	
-		else if (gdev->msi_enabled)
-		{
+		else if (gdev->msi_enabled) {
 			pci_disable_msi(pdev);		
 			gdev->msi_enabled = 0;	
 		}
 err_release:
-		pci_release_regions(pdev);
-		pci_disable_device(pdev);
-		return err;
+	pci_release_regions(pdev);
+	pci_disable_device(pdev);
 err_alloc:
-			kfree(gdev);
-			
-	return	-1;
+	kfree(gdev);
+	return err ? err : -ENODEV;
 
 
 }

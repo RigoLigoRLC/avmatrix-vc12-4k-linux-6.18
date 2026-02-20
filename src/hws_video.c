@@ -15,6 +15,7 @@
 #include <sound/pcm.h>
 #include <sound/rawmidi.h>
 #include <sound/initval.h>
+#include <linux/sched.h>
 
 #define HWS_DIAG(fmt, ...) \
 	printk(KERN_INFO "HwsCapture diag: " fmt, ##__VA_ARGS__)
@@ -268,6 +269,8 @@ static int hws_vidioc_querycap(struct file *file, void *priv, struct v4l2_capabi
 	struct hws_pcie_dev *dev = videodev->dev;
 	int vi_index;
 	HWS_DIAG("vidioc_querycap ch=%d\n", videodev->index);
+	HWS_DIAG("vidioc_querycap caller pid=%d comm=%s\n",
+		 current->pid, current->comm);
 	vi_index = videodev->index+1+dev->m_Device_PortID*dev->m_nCurreMaxVideoChl;
 	//printk( "%s\n", __func__);
 	strcpy(cap->driver, KBUILD_MODNAME);
@@ -609,6 +612,7 @@ static int hws_open(struct file *file)
 	HWS_DIAG("open request ch=%d registered=%d fileindex=%d\n",
 		 videodev->index, video_is_registered(&videodev->vdev),
 		 videodev->fileindex);
+	HWS_DIAG("open caller pid=%d comm=%s\n", current->pid, current->comm);
 	//printk( "%s(ch-%d)->%d\n", __func__,videodev->index,videodev->fileindex);
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	videodev->fileindex ++;
@@ -625,6 +629,7 @@ static int hws_release(struct file *file)
 	HWS_DIAG("release request ch=%d registered=%d fileindex=%d\n",
 		 videodev->index, video_is_registered(&videodev->vdev),
 		 videodev->fileindex);
+	HWS_DIAG("release caller pid=%d comm=%s\n", current->pid, current->comm);
 	//printk( "%s(ch-%d)->%d\n", __func__,videodev->index,videodev->fileindex);
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	if(videodev->fileindex>0)
@@ -823,6 +828,9 @@ static long hws_unlocked_ioctl(struct file *file, unsigned int cmd,
 	if (ret && videodev)
 		HWS_DIAG("ioctl ch=%d cmd=0x%x ret=%ld\n",
 			 videodev->index, cmd, ret);
+	if (ret && videodev)
+		HWS_DIAG("ioctl caller pid=%d comm=%s\n",
+			 current->pid, current->comm);
 	return ret;
 }
 

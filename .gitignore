@@ -1,3 +1,4 @@
 docs/plans/
 hws_install.log
+hws_install*.log
 .DS_Store

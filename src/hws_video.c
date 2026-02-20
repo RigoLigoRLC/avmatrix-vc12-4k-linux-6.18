@@ -601,8 +601,11 @@ static int hws_open(struct file *file)
 	struct hws_pcie_dev *pdx = videodev->dev;
 
 	ret = v4l2_fh_open(file);
-	if (ret)
+	if (ret) {
+		HWS_DIAG("open failed ch=%d ret=%d pid=%d comm=%s\n",
+			 videodev->index, ret, current->pid, current->comm);
 		return ret;
+	}
 
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	videodev->fileindex ++;
@@ -614,6 +617,7 @@ static int hws_open(struct file *file)
 static int hws_release(struct file *file)
 {
 	struct hws_video *videodev = video_drvdata(file);
+	int ret;
 	unsigned long flags;
 	struct hws_pcie_dev *pdx = videodev->dev;
 
@@ -624,7 +628,12 @@ static int hws_release(struct file *file)
 	}
 	spin_unlock_irqrestore(&pdx->videoslock[videodev->index], flags);
 
-	return vb2_fop_release(file);
+	ret = vb2_fop_release(file);
+	if (ret)
+		HWS_DIAG("release failed ch=%d ret=%d pid=%d comm=%s\n",
+			 videodev->index, ret, current->pid, current->comm);
+
+	return ret;
 }
 
 //-------------------
@@ -791,7 +800,15 @@ static int hws_vidioc_dqbuf(struct file *file, void *priv, struct v4l2_buffer *p
 static long hws_unlocked_ioctl(struct file *file, unsigned int cmd,
 			       unsigned long arg)
 {
-	return video_ioctl2(file, cmd, arg);
+	long ret;
+	struct hws_video *videodev = video_drvdata(file);
+
+	ret = video_ioctl2(file, cmd, arg);
+	if (ret && videodev)
+		HWS_DIAG("ioctl failed ch=%d cmd=0x%x ret=%ld pid=%d comm=%s\n",
+			 videodev->index, cmd, ret, current->pid, current->comm);
+
+	return ret;
 }
 
 static const struct v4l2_file_operations hws_fops = {

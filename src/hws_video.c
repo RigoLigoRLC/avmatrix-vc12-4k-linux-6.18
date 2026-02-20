@@ -268,9 +268,6 @@ static int hws_vidioc_querycap(struct file *file, void *priv, struct v4l2_capabi
 	struct hws_video *videodev = video_drvdata(file);
 	struct hws_pcie_dev *dev = videodev->dev;
 	int vi_index;
-	HWS_DIAG("vidioc_querycap ch=%d\n", videodev->index);
-	HWS_DIAG("vidioc_querycap caller pid=%d comm=%s\n",
-		 current->pid, current->comm);
 	vi_index = videodev->index+1+dev->m_Device_PortID*dev->m_nCurreMaxVideoChl;
 	//printk( "%s\n", __func__);
 	strcpy(cap->driver, KBUILD_MODNAME);
@@ -596,28 +593,21 @@ static int vidioc_log_status(struct file *file, void *priv)
 	return 0;
 }
 
-static ssize_t hws_read(struct file *file,char *buf,size_t count, loff_t *ppos)
-{
-	//printk( "%s()\n", __func__);
-	return -1;
-		
-}
-
 static int hws_open(struct file *file)
 {
 	struct hws_video *videodev = video_drvdata(file);
-	//v4l2_model_timing_t *p_SupportmodeTiming;
+	int ret;
 	unsigned long flags;
 	struct hws_pcie_dev *pdx = videodev->dev;
-	HWS_DIAG("open request ch=%d registered=%d fileindex=%d\n",
-		 videodev->index, video_is_registered(&videodev->vdev),
-		 videodev->fileindex);
-	HWS_DIAG("open caller pid=%d comm=%s\n", current->pid, current->comm);
-	//printk( "%s(ch-%d)->%d\n", __func__,videodev->index,videodev->fileindex);
+
+	ret = v4l2_fh_open(file);
+	if (ret)
+		return ret;
+
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	videodev->fileindex ++;
 	spin_unlock_irqrestore(&pdx->videoslock[videodev->index], flags);
-	//printk( "%s(ch-%d)END ->%d W=%d H=%d \n", __func__,videodev->index,videodev->fileindex,videodev->current_out_width,videodev->curren_out_height);
+
 	return 0;
 		
 }
@@ -626,34 +616,15 @@ static int hws_release(struct file *file)
 	struct hws_video *videodev = video_drvdata(file);
 	unsigned long flags;
 	struct hws_pcie_dev *pdx = videodev->dev;
-	HWS_DIAG("release request ch=%d registered=%d fileindex=%d\n",
-		 videodev->index, video_is_registered(&videodev->vdev),
-		 videodev->fileindex);
-	HWS_DIAG("release caller pid=%d comm=%s\n", current->pid, current->comm);
-	//printk( "%s(ch-%d)->%d\n", __func__,videodev->index,videodev->fileindex);
+
 	spin_lock_irqsave(&pdx->videoslock[videodev->index], flags); 
 	if(videodev->fileindex>0)
 	{
 		videodev->fileindex --;
 	}
 	spin_unlock_irqrestore(&pdx->videoslock[videodev->index], flags);
-	//printk( "%s(ch-%d)->%d done\n", __func__,videodev->index,videodev->fileindex);
-	
-	if(videodev->fileindex==0)
-	{
-		if(videodev->startstreamIndex >0)
-		{
-			//printk( "StopVideoCapture %s(%d)->%d [%d]\n", __func__,videodev->index,videodev->fileindex,videodev->startstreamIndex);
-			StopVideoCapture(videodev->dev,videodev->index);
-			videodev->startstreamIndex =0;
-		}
-		return(vb2_fop_release(file));
-	}
-	else
-	{
-		return 0;
-	}
-		
+
+	return vb2_fop_release(file);
 }
 
 //-------------------
@@ -820,25 +791,14 @@ static int hws_vidioc_dqbuf(struct file *file, void *priv, struct v4l2_buffer *p
 static long hws_unlocked_ioctl(struct file *file, unsigned int cmd,
 			       unsigned long arg)
 {
-	long ret;
-	struct hws_video *videodev;
-
-	ret = video_ioctl2(file, cmd, arg);
-	videodev = video_drvdata(file);
-	if (ret && videodev)
-		HWS_DIAG("ioctl ch=%d cmd=0x%x ret=%ld\n",
-			 videodev->index, cmd, ret);
-	if (ret && videodev)
-		HWS_DIAG("ioctl caller pid=%d comm=%s\n",
-			 current->pid, current->comm);
-	return ret;
+	return video_ioctl2(file, cmd, arg);
 }
 
 static const struct v4l2_file_operations hws_fops = {
 	.owner		= THIS_MODULE,
-	.open		= hws_open,//v4l2_fh_open,
-	.release	= hws_release,//vb2_fop_release,
-	.read		= hws_read,//vb2_fop_read,
+	.open		= hws_open,
+	.release	= hws_release,
+	.read		= vb2_fop_read,
 	.poll		= vb2_fop_poll,
 	.unlocked_ioctl	= hws_unlocked_ioctl,
 	.mmap           = vb2_fop_mmap,
@@ -2950,6 +2910,7 @@ int hws_video_register(struct hws_pcie_dev *dev)
 		vdev->v4l2_dev = &(dev->video[i].v4l2_dev);
 		vdev->lock = &(dev->video[i].video_lock);
 		vdev->fops = &hws_fops;
+		vdev->flags |= V4L2_FL_USES_V4L2_FH;
 		strcpy(vdev->name,KBUILD_MODNAME);
 		vdev->release = video_device_release_empty;
 		vdev->vfl_dir = VFL_DIR_RX;

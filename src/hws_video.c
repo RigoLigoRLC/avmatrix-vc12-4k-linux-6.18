@@ -304,7 +304,7 @@ static int hws_vidioc_enum_fmt_vid_cap(struct file *file, void *priv_fh,struct v
 		    //printk("%s..pixfmt=%d.\n",__func__,f->index);
 		    f->index = index;
 		    f->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-		    strlcpy(f->description, pixfmt->name, sizeof(f->description));
+		    strscpy(f->description, pixfmt->name, sizeof(f->description));
 		    f->pixelformat=pixfmt->fourcc;
 		}
 	}
@@ -642,316 +642,87 @@ static int hws_release(struct file *file)
 }
 
 //-------------------
-static const struct v4l2_queryctrl g_no_ctrl = {
-	.name  = "42",
-	.flags = V4L2_CTRL_FLAG_DISABLED,
-};
-static struct v4l2_queryctrl g_hws_ctrls[] = 
+static int hws_s_ctrl(struct v4l2_ctrl *ctrl)
 {
-	#if 1
-	{
-		V4L2_CID_BRIGHTNESS,           //id
-		V4L2_CTRL_TYPE_INTEGER,        //type
-		"Brightness",                  //name[32]
-		MIN_VAMP_BRIGHTNESS_UNITS,     //minimum
-		MAX_VAMP_BRIGHTNESS_UNITS,     //maximum
-        1,                             //step
-		BrightnessDefault,             //default_value
-		0,                             //flags
-	    { 0, 0 },                      //reserved[2]
-	},
-	{
-		V4L2_CID_CONTRAST,             //id
-		V4L2_CTRL_TYPE_INTEGER,        //type
-		"Contrast",                    //name[32]
-		MIN_VAMP_CONTRAST_UNITS,       //minimum
-		MAX_VAMP_CONTRAST_UNITS,       //maximum
-        1,                             //step
-		ContrastDefault,               //default_value
-		0,                             //flags
-	    { 0, 0 },                      //reserved[2]
-	},
-	{
-		V4L2_CID_SATURATION,           //id
-		V4L2_CTRL_TYPE_INTEGER,        //type
-		"Saturation",                  //name[32]
-		MIN_VAMP_SATURATION_UNITS,     //minimum
-		MAX_VAMP_SATURATION_UNITS,     //maximum
-        1,                             //step
-		SaturationDefault,             //default_value
-		0,                             //flags
-	    { 0, 0 },                      //reserved[2]
-	},
-	{
-		V4L2_CID_HUE,                  //id
-		V4L2_CTRL_TYPE_INTEGER,        //type
-		"Hue",                         //name[32]
-		MIN_VAMP_HUE_UNITS,            //minimum
-		MAX_VAMP_HUE_UNITS,            //maximum
-        1,                             //step
-		HueDefault,                    //default_value
-		0,                             //flags
-	    { 0, 0 },                      //reserved[2]
-	},
-	#endif
-	#if 0
-	{
-		V4L2_CID_AUTOGAIN,           //id
-		V4L2_CTRL_TYPE_INTEGER,        //type
-		"Hdcp enable",                 //name[32]
-		0,                             //minimum
-		1,                             //maximum
-		1,                             //step
-		0,                             //default_value
-		0,                             //flags
-		{ 0, 0 },                      //reserved[2]
-	},
-	{
-		V4L2_CID_GAIN,           //id
-		V4L2_CTRL_TYPE_INTEGER,        //type
-		"Sample rate",                        //name[32]
-		48000,                             //minimum
-		48000,                             //maximum
-		1,                             //step
-		48000,                             //default_value
-		0,                             //flags
-		{ 0, 0 },                      //reserved[2]
-	}
-	#endif
-};
+	struct hws_video *videodev =
+		container_of(ctrl->handler, struct hws_video, ctrl_handler);
 
-#define ARRAY_SIZE_OF_CTRL		(sizeof(g_hws_ctrls)/sizeof(g_hws_ctrls[0]))
-
-static struct v4l2_queryctrl *find_ctrlByIndex(unsigned int index)
-{
-	//scan supported queryctrl table
-	if(index>=ARRAY_SIZE_OF_CTRL)
-	{
-		return NULL;
+	switch (ctrl->id) {
+	case V4L2_CID_BRIGHTNESS:
+		videodev->m_Curr_Brightness = ctrl->val;
+		break;
+	case V4L2_CID_CONTRAST:
+		videodev->m_Curr_Contrast = ctrl->val;
+		break;
+	case V4L2_CID_SATURATION:
+		videodev->m_Curr_Saturation = ctrl->val;
+		break;
+	case V4L2_CID_HUE:
+		videodev->m_Curr_Hue = ctrl->val;
+		break;
+	default:
+		return -EINVAL;
 	}
-	else
-	{
-		return &g_hws_ctrls[index];
-	}
-}
-
-static struct v4l2_queryctrl *find_ctrl(unsigned int id)
-{
-	int i;
-	//scan supported queryctrl table
-	for( i=0; i<ARRAY_SIZE_OF_CTRL; i++ )
-		if(g_hws_ctrls[i].id==id)
-			return &g_hws_ctrls[i];
 
 	return 0;
 }
-#if 0
-static unsigned int find_Next_Ctl_ID(unsigned int id)
+
+static const struct v4l2_ctrl_ops hws_ctrl_ops = {
+	.s_ctrl = hws_s_ctrl,
+};
+
+static int hws_video_setup_controls(struct hws_video *videodev)
 {
-	int i;
-	int nextID =-1;
-	int curr_index =-1;
-	//scan supported queryctrl table
-	for( i=0; i<ARRAY_SIZE_OF_CTRL; i++ )
-	{
-		if(g_hws_ctrls[i].id==id)
-		{
-			curr_index = i;
-			break;
-		}
-	}
-	if(curr_index != -1)
-	{
-		if((curr_index +1)<ARRAY_SIZE_OF_CTRL)
-		{
-			nextID = g_hws_ctrls[curr_index +1].id;
-		}
-	}
-	return nextID;
-}
-#endif 
-int hws_vidioc_g_ctrl(struct file *file, void *fh,struct v4l2_control *a)//
-{
-	struct hws_video *videodev = video_drvdata(file);
-	struct v4l2_control *ctrl = a;
-	//struct v4l2_queryctrl *found_ctrl = find_ctrl(ctrl->id);
-	int ret = -EINVAL;
-	//int bchs_select=0;
-	if(ctrl ==NULL)
-	{
-		printk( "%s(ch-%d)ctrl=NULL\n", __func__,videodev->index);
+	int ret;
+
+	v4l2_ctrl_handler_init(&videodev->ctrl_handler, 4);
+	videodev->ctrl_brightness = v4l2_ctrl_new_std(&videodev->ctrl_handler,
+				&hws_ctrl_ops, V4L2_CID_BRIGHTNESS,
+				MIN_VAMP_BRIGHTNESS_UNITS,
+				MAX_VAMP_BRIGHTNESS_UNITS,
+				1, BrightnessDefault);
+	videodev->ctrl_contrast = v4l2_ctrl_new_std(&videodev->ctrl_handler,
+				&hws_ctrl_ops, V4L2_CID_CONTRAST,
+				MIN_VAMP_CONTRAST_UNITS,
+				MAX_VAMP_CONTRAST_UNITS,
+				1, ContrastDefault);
+	videodev->ctrl_saturation = v4l2_ctrl_new_std(&videodev->ctrl_handler,
+				&hws_ctrl_ops, V4L2_CID_SATURATION,
+				MIN_VAMP_SATURATION_UNITS,
+				MAX_VAMP_SATURATION_UNITS,
+				1, SaturationDefault);
+	videodev->ctrl_hue = v4l2_ctrl_new_std(&videodev->ctrl_handler,
+				&hws_ctrl_ops, V4L2_CID_HUE,
+				MIN_VAMP_HUE_UNITS, MAX_VAMP_HUE_UNITS,
+				1, HueDefault);
+	if (videodev->ctrl_handler.error) {
+		ret = videodev->ctrl_handler.error;
+		v4l2_ctrl_handler_free(&videodev->ctrl_handler);
 		return ret;
 	}
-	//printk( "%s(ch-%d)\n", __func__,videodev->index);
-	switch( ctrl->id ) {
-		case V4L2_CID_BRIGHTNESS: //0x00980900
-			
-		    //bchs_select = V4L2_BCHS_TYPE_BRIGHTNESS;
-		    //adv7619_get_bchs(v4l2m_context->adv7619_handle,&BCHSinfo,bchs_select);
-            ctrl->value = videodev->m_Curr_Brightness;
-            //printk("%s...brightness(%d)\n",__func__,ctrl->value);
-			ret = 0;
-			break;
 
-		case V4L2_CID_CONTRAST:
-	
-			//bchs_select = V4L2_BCHS_TYPE_CONTRAST;
-		    //printk("%s...contrast(%d)\n",__func__,bchs_select);
-            ctrl->value = videodev->m_Curr_Contrast;
-			ret = 0;
-			break;
-
-		case V4L2_CID_SATURATION:
-			
-			//bchs_select = V4L2_BCHS_TYPE_SATURATION;
-		    //printk("%s...saturation(%d)\n",__func__,bchs_select);
-            ctrl->value = videodev->m_Curr_Saturation;
-			ret = 0;
-			break;
-
-		case V4L2_CID_HUE:
-		
-			//bchs_select = V4L2_BCHS_TYPE_HUE;
-		    //printk("%s...hue(%d)\n",__func__,bchs_select);
-            ctrl->value = videodev->m_Curr_Hue;
-			ret = 0;
-			break; // 			
-		default:
-		    ctrl->value =0;
-			printk("control id %d not handled\n", ctrl->id);
-		    break;	
-		
-	}
-	//printk("%s...ctrl->value(%d)=%x\n",__func__,bchs_select,ctrl->value);
-	return ret;
-
-}
-
-int hws_vidioc_s_ctrl(struct file *file, void *fh,struct v4l2_control *a)
-{
-	struct hws_video *videodev = video_drvdata(file);
-	struct v4l2_control *ctrl = a;
-	struct v4l2_queryctrl *found_ctrl;
-	int ret = -EINVAL;
-	if(ctrl ==NULL)
-	{
-		printk( "%s(ch-%d)ctrl=NULL\n", __func__,videodev->index);
+	ret = v4l2_ctrl_handler_setup(&videodev->ctrl_handler);
+	if (ret) {
+		v4l2_ctrl_handler_free(&videodev->ctrl_handler);
 		return ret;
 	}
-	//printk( "%s(ch-%d ctrl->id =%X )\n", __func__,videodev->index,ctrl->id);
-	found_ctrl = find_ctrl(ctrl->id);
-	if( found_ctrl ) {
-		switch( found_ctrl->type ) {
-		case V4L2_CTRL_TYPE_INTEGER:
-			if( ctrl->value >= found_ctrl->minimum 
-				|| ctrl->value <= found_ctrl->maximum ) {
-					//printk( "%s(ch-%d ctrl->value =%X )\n", __func__,videodev->index,ctrl->value);
-					switch( ctrl->id ) {
-	                case V4L2_CID_BRIGHTNESS:
-						videodev->m_Curr_Brightness = ctrl->value;               
-		            break;
-	                case V4L2_CID_CONTRAST:
-						videodev->m_Curr_Contrast = ctrl->value;					
-		            break;
-	                case V4L2_CID_HUE:
-						videodev->m_Curr_Hue = ctrl->value;                    
-		            break;
-	                case V4L2_CID_SATURATION:
-						videodev->m_Curr_Saturation = ctrl->value;
-                    break;
 
-	                default:
-		            break;
-	            }
-				//printk( "%s(Name:%s value =%X )\n", __func__,found_ctrl->name,ctrl->value);
-				ret = 0;
-			} 
-			else 
-			{
-				//error
-				ret = -ERANGE;
-				printk("control %s out of range\n", found_ctrl->name);
-			}
-			break;
-		default:
-		{
-			//error
-			printk("control type %d not handled\n", found_ctrl->type);
-			}
-			
-		}
-	}
-	//printk( "%s(ret=%d)\n", __func__,ret);
-	return ret;
-
+	videodev->controls_initialized = true;
+	return 0;
 }
-void mem_model_memset(void *s,int c,unsigned int n)
+
+static void hws_video_free_controls(struct hws_video *videodev)
 {
-    memset(s,c,n);
-}
-static int hws_vidioc_queryctrl(struct file *file, void *fh,struct v4l2_queryctrl *a)
-{
-	struct hws_video *videodev = video_drvdata(file);
-	struct v4l2_queryctrl *found_ctrl;
-	unsigned int id;
-	unsigned int mask_id;
-	int ret = -EINVAL;
-	//printk( "%s(ch-%d)\n", __func__,videodev->index);
-	//printk( "%s(ctrl-id=0x%X[0x%X] )\n", __func__,a->id,(a->id)&(~V4L2_CTRL_FLAG_NEXT_CTRL));
-	//-----------------------------------------------
-	id = a->id&(~V4L2_CTRL_FLAG_NEXT_CTRL);
-	mask_id =  a->id&V4L2_CTRL_FLAG_NEXT_CTRL;
-	if(mask_id == V4L2_CTRL_FLAG_NEXT_CTRL)
-	{
-		if(id ==0)
-		{
-			 videodev->queryIndex =0;
-			 found_ctrl = find_ctrlByIndex(videodev->queryIndex);
-			 *a = *found_ctrl;
-			 //a->id = a->id|V4L2_CTRL_FLAG_NEXT_CTRL;
-			 //printk("queryctrl[1] Get [%s][0x%X]\n",found_ctrl->name,a->id);
-			 ret = 0;
-		}
-		else
-		{
-				videodev->queryIndex++; 
-				found_ctrl = find_ctrlByIndex(videodev->queryIndex);
-				 if(found_ctrl!= NULL)
-				 {
-					*a = *found_ctrl;
-					//a->id = a->id|V4L2_CTRL_FLAG_NEXT_CTRL;
-					 //printk("queryctrl[2] Get [%s][0x%X]\n",found_ctrl->name,a->id);
-					ret = 0;
-				 }
-				 else
-				 {
-					*a	= g_no_ctrl;
-					ret = -EINVAL;
-				 }
+	if (!videodev->controls_initialized)
+		return;
 
-		}
-
-		
-	}
-	else
-	{
-		found_ctrl = find_ctrl(id);
-		if(NULL != found_ctrl)
-		{
-				*a = *found_ctrl;
-				 //printk("queryctrl[3] Get [%s][0x%X]\n",found_ctrl->name,a->id);
-				ret = 0;
-		}
-		else
-		{
-				*a	= g_no_ctrl;
-				ret = -EINVAL;
-		}
-
-
-	}
-	return ret;
-
+	v4l2_ctrl_handler_free(&videodev->ctrl_handler);
+	videodev->vdev.ctrl_handler = NULL;
+	videodev->controls_initialized = false;
+	videodev->ctrl_brightness = NULL;
+	videodev->ctrl_contrast = NULL;
+	videodev->ctrl_saturation = NULL;
+	videodev->ctrl_hue = NULL;
 }
 #if 0
 static int hws_vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
@@ -1060,9 +831,6 @@ static const struct v4l2_ioctl_ops hws_ioctl_fops = {
 	.vidioc_s_std = hws_vidioc_s_std,
 	.vidioc_enum_framesizes   	= hws_vidioc_enum_framesizes,
 	.vidioc_enum_frameintervals = hws_vidioc_enum_frameintervals,
-	.vidioc_g_ctrl        		= hws_vidioc_g_ctrl,
-	.vidioc_s_ctrl        		= hws_vidioc_s_ctrl,
-	.vidioc_queryctrl           = hws_vidioc_queryctrl,
 	.vidioc_enum_input = hws_vidioc_enum_input,
 	.vidioc_g_input = hws_vidioc_g_input,
 	.vidioc_s_input = hws_vidioc_s_input,
@@ -1089,6 +857,8 @@ static int hws_queue_setup(struct vb2_queue *q,
 		spin_unlock_irqrestore(&pdx->videoslock[videodev->index], flags);
 		return -EINVAL;
 	}
+	if (*num_buffers < 2)
+		*num_buffers = 2;
 	//printk( "q->num_buffers = %d *num_buffers =%d \n", q->num_buffers,*num_buffers);
 	//if (tot_bufs < 2)
 	//	tot_bufs = 2;
@@ -3097,15 +2867,11 @@ static void hws_adapters_init(struct hws_pcie_dev *dev)
 void hws_remove_deviceregister(struct hws_pcie_dev *dev)
 {
 	int i;
-	struct video_device *vdev ;
 	for(i=0;i<dev->m_nCurreMaxVideoChl;i++)
 	{
-		vdev = &(dev->video[i].vdev);
-		if(vdev)
-		{
+		hws_video_free_controls(&dev->video[i]);
+		if (dev->video[i].v4l2_dev.dev)
 			v4l2_device_unregister(&dev->video[i].v4l2_dev);
-			vdev = NULL;
-		}
 	}
 }
 int hws_video_register(struct hws_pcie_dev *dev)
@@ -3146,6 +2912,7 @@ int hws_video_register(struct hws_pcie_dev *dev)
 		dev->video[i].m_Curr_Contrast   = ContrastDefault;
 		dev->video[i].m_Curr_Saturation = SaturationDefault;
 		dev->video[i].m_Curr_Hue = HueDefault; 
+		dev->video[i].controls_initialized = false;
 		//-------------------
 		vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
 		vdev->v4l2_dev = &(dev->video[i].v4l2_dev);
@@ -3162,12 +2929,17 @@ int hws_video_register(struct hws_pcie_dev *dev)
 		INIT_LIST_HEAD(&dev->video[i].queue);
 		//printk("v4l2_device_register INT2[%d]\n",i);
 		video_set_drvdata(vdev, &(dev->video[i]));
+		err = hws_video_setup_controls(&dev->video[i]);
+		if (err) {
+			printk(KERN_ERR " hws_video_setup_controls failed (%d)!!!!! \n", err);
+			goto fail;
+		}
+		vdev->ctrl_handler = &dev->video[i].ctrl_handler;
 		
 		q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 		q->io_modes = VB2_READ | VB2_MMAP | VB2_USERPTR;
 		//q->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF | VB2_READ;
 		q->gfp_flags = GFP_DMA32;
-		q->min_buffers_needed = 2;
 		q->drv_priv = &(dev->video[i]);
 		q->buf_struct_size = sizeof(struct hwsvideo_buffer);
 		q->ops = &hwspcie_video_qops;
@@ -3205,8 +2977,11 @@ int hws_video_register(struct hws_pcie_dev *dev)
 fail:
 	for(i=0;i<dev->m_nCurreMaxVideoChl;i++){
 		vdev = &dev->video[i].vdev;
-		video_unregister_device(vdev);
-		v4l2_device_unregister(&dev->video[i].v4l2_dev);
+		if (video_is_registered(vdev))
+			video_unregister_device(vdev);
+		hws_video_free_controls(&dev->video[i]);
+		if (dev->video[i].v4l2_dev.dev)
+			v4l2_device_unregister(&dev->video[i].v4l2_dev);
 	}
 	return err;
 }
@@ -4041,8 +3816,11 @@ static void hws_remove(struct pci_dev *pdev)
 	}	
 	for(i=0;i<dev->m_nCurreMaxVideoChl;i++){
 		vdev = &dev->video[i].vdev;
-		video_unregister_device(vdev);
-		v4l2_device_unregister(&dev->video[i].v4l2_dev);
+		if (video_is_registered(vdev))
+			video_unregister_device(vdev);
+		hws_video_free_controls(&dev->video[i]);
+		if (dev->video[i].v4l2_dev.dev)
+			v4l2_device_unregister(&dev->video[i].v4l2_dev);
 	}
 	//-----------------
 	if(dev->wq)

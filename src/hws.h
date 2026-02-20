@@ -147,12 +147,6 @@ typedef unsigned char BOOL;
 #define MAX_VIDEO_HW_W 4096
 #define MAX_VIDEO_HW_H 2160
 
-struct TMemParam
-{
-	DWORD   dwIndex;
-	DWORD   dwType;
-	DWORD   dwStatus;
-};
 typedef struct tagDATA_BUFFER_MSG
 {
 	DWORD dwHandle;
@@ -252,22 +246,6 @@ typedef struct tagVIDEO_INFO
 }VIDEO_INFO,*PVIDEO_INFO;
 
 
-#define DVRS_HW_IOC_MAGIC	'd'
-enum DVRS_HW_TYPES {
-	IOCTL_DVRS_MAP_DATA_BUFFER,
-	IOCTL_DVRS_MAP_START_DMA,
-	IOCTL_DVRS_MAP_STOP_DMA,
-	IOCTL_DVRS_MAP_GET_CAPTURE,
-	IOCTL_DVRS_MAP_SET_FORMATE
-};
-#define DVRS_HW_IOCDATABUFFER		_IOWR(DVRS_HW_IOC_MAGIC, IOCTL_DVRS_MAP_DATA_BUFFER, struct TMemParam)
-#define DVRS_HW_IOCSTART_DMA	_IOWR(DVRS_HW_IOC_MAGIC, IOCTL_DVRS_MAP_START_DMA,		 struct TMemParam)
-#define DVRS_HW_IOCSTOP_DMA	   _IOWR(DVRS_HW_IOC_MAGIC, IOCTL_DVRS_MAP_STOP_DMA,		 struct TMemParam)
-#define DVRS_HW_IOCGET_CAPUTURE  _IOWR(DVRS_HW_IOC_MAGIC, IOCTL_DVRS_MAP_GET_CAPTURE,	 struct TMemParam)
-#define DVRS_HW_IOCSET_FORMATE  _IOWR(DVRS_HW_IOC_MAGIC, IOCTL_DVRS_MAP_SET_FORMATE,	 struct TMemParam)
-
-//--------------------
-
 #define HWS_PCIE_WRITE(__addr, __offst, __data)	writel((__data), (dev->mmio + (__addr + __offst)))
 #define HWS_PCIE_READ(__addr, __offst)		readl((dev->mmio + (__addr + __offst)))
 
@@ -307,9 +285,14 @@ struct hws_video{
 	spinlock_t				slock;
 	v4l2_std_id				std;  //V4L2_STD_NTSC_M
 	u32						pixfmt; //V4L2_PIX_FMT_YUYV(fourcc)
-	int                     queryIndex;
 	int						index;
 	struct work_struct		videowork;
+	struct v4l2_ctrl_handler	ctrl_handler;
+	struct v4l2_ctrl		*ctrl_brightness;
+	struct v4l2_ctrl		*ctrl_contrast;
+	struct v4l2_ctrl		*ctrl_saturation;
+	struct v4l2_ctrl		*ctrl_hue;
+	bool					controls_initialized;
 	int						Interlaced;
 	//------------------------
 	int m_Curr_Brightness;
